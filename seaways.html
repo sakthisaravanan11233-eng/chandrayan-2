@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>ESP32 Ocean Boat Dashboard (Simulation Mode)</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; text-align: center; margin: 0; padding: 20px; user-select: none; }
+    h1 { color: #38bdf8; margin-bottom: 5px; }
+    .mode-badge { display: inline-block; background: #0284c7; color: white; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; margin-bottom: 15px; }
+    .connect-bar { background: #1e293b; padding: 12px; border-radius: 8px; max-width: 900px; margin: 0 auto 15px auto; display: flex; justify-content: center; align-items: center; gap: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); flex-wrap: wrap; }
+    .connect-bar input { padding: 8px; font-size: 14px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #38bdf8; width: 160px; text-align: center; font-weight: bold; }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; max-width: 940px; margin: 20px auto; }
+    .gauge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; max-width: 940px; margin: 0 auto; }
+    .card, .gauge-card { background: #1e293b; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+    .card h3, .gauge-card h3 { margin-top: 0; color: #94a3b8; font-size: 14px; }
+    .value { font-size: 22px; font-weight: bold; color: #34d399; }
+    .gauge-container { position: relative; width: 100px; height: 50px; margin: 15px auto 5px auto; overflow: hidden; }
+    .gauge-bg { position: absolute; width: 100px; height: 100px; border-radius: 50%; border: 10px solid #334155; box-sizing: border-box; top: 0; left: 0; clip: rect(0px, 100px, 50px, 0px); }
+    .gauge-fill { position: absolute; width: 100px; height: 100px; border-radius: 50%; border: 10px solid #38bdf8; box-sizing: border-box; top: 0; left: 0; clip: rect(0px, 100px, 50px, 0px); transition: transform 0.3s ease; }
+    .gauge-val { font-size: 15px; font-weight: bold; color: #f8fafc; margin-top: 5px; }
+    .status-box { margin-top: 15px; padding: 12px; background: #1e293b; border: 2px solid #22c55e; border-radius: 8px; font-size: 16px; font-weight: bold; color: #34d399; max-width: 876px; margin-left: auto; margin-right: auto; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+    .control-panel { background: #1e293b; padding: 20px; border-radius: 12px; max-width: 900px; margin: 20px auto; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+    .btn { padding: 10px 20px; font-size: 14px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; margin: 5px; }
+    .btn-on { background: #22c55e; }
+    .btn-off { background: #ef4444; }
+    .btn-set { background: #0284c7; }
+    .btn-connect { background: #0ea5e9; }
+    .btn-sim { background: #8b5cf6; }
+    input[type=range] { width: 80%; margin-top: 10px; accent-color: #38bdf8; }
+    input[type=number] { width: 80px; padding: 8px; font-size: 18px; text-align: center; border-radius: 6px; border: 2px solid #334155; background: #0f172a; color: #38bdf8; font-weight: bold; }
+    .angle-control-group { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>ESP32 Ocean Boat Dashboard</h1>
+  <div class="mode-badge">HAND-HELD TELEMETRY & SENSOR DEMO MODE</div>
+
+  <div class="connect-bar">
+    <label for="espIp" style="font-size: 14px; font-weight: bold; color: #94a3b8;">ESP32 IP / Host:</label>
+    <input type="text" id="espIp" value="192.168.4.1">
+    <button class="btn btn-connect" onclick="connectToESP()">CONNECT</button>
+    <button class="btn btn-sim" onclick="toggleSimulation()">TOGGLE SIM MODE</button>
+  </div>
+
+  <div class="status-box" id="status">Status: Connected (Simulating Active Hand-Held Sensors)</div>
+  
+  <div class="control-panel">
+    <h3>Motor & Servo Angle Control</h3>
+    <button class="btn btn-off" id="powerBtn" onclick="togglePower()">POWER: OFF</button>
+    <br><br>
+    <label for="speedRange">Motor Speed / PWM: <span id="speedVal">150</span> / 255</label><br>
+    <input type="range" id="speedRange" min="0" max="255" value="150" oninput="updateSpeedVal(this.value)" onchange="sendControlData()">
+    <br><br>
+    <hr style="border: 1px solid #334155;">
+    <h3>Auto-Centering Rudder Control</h3>
+    <div class="angle-control-group">
+      <input type="number" id="angleInput" min="0" max="180" value="90" onchange="syncAngleFromInput(this.value)">
+      <span style="font-size: 18px; font-weight: bold; color: #94a3b8;">Degrees (0° - 180°)</span>
+      <button class="btn btn-set" onclick="sendAngleData()">SET ANGLE</button>
+    </div>
+    <br>
+    <input type="range" id="angleSlider" min="0" max="180" value="90" 
+           oninput="syncAngleFromSlider(this.value)" 
+           onmouseup="resetToCenter()" 
+           ontouchend="resetToCenter()">
+  </div>
+
+  <div style="max-width: 940px; margin: 0 auto; text-align: left;"><h3 style="color:#38bdf8; margin-left:5px;">Sensor Gauges</h3></div>
+  <div class="gauge-grid">
+    <div class="gauge-card">
+      <h3>Distance</h3>
+      <div class="gauge-container"><div class="gauge-bg"></div><div class="gauge-fill" id="distGauge" style="transform: rotate(0deg);"></div></div>
+      <div class="gauge-val" id="gDist">-- cm</div>
+    </div>
+    <div class="gauge-card">
+      <h3>Humidity</h3>
+      <div class="gauge-container"><div class="gauge-bg"></div><div class="gauge-fill" id="humGauge" style="transform: rotate(0deg);"></div></div>
+      <div class="gauge-val" id="gHum">-- %</div>
+    </div>
+    <div class="gauge-card">
+      <h3>Water Temp</h3>
+      <div class="gauge-container"><div class="gauge-bg"></div><div class="gauge-fill" id="waterGauge" style="transform: rotate(0deg);"></div></div>
+      <div class="gauge-val" id="gWater">-- °C</div>
+    </div>
+    <div class="gauge-card">
+      <h3>Wave Height</h3>
+      <div class="gauge-container"><div class="gauge-bg"></div><div class="gauge-fill" id="waveGauge" style="transform: rotate(0deg);"></div></div>
+      <div class="gauge-val" id="gWave">-- cm</div>
+    </div>
+    <div class="gauge-card">
+      <h3>Atmospheric Pressure</h3>
+      <div class="gauge-container"><div class="gauge-bg"></div><div class="gauge-fill" id="pressGauge" style="transform: rotate(0deg);"></div></div>
+      <div class="gauge-val" id="gPress">-- hPa</div>
+    </div>
+  </div>
+
+  <div class="card-grid">
+    <div class="card"><h3>Obstacle Distance</h3><div class="value" id="distance" style="color: #f43f5e;">-- cm</div></div>
+    <div class="card"><h3>Air Humidity</h3><div class="value" id="humidity" style="color: #38bdf8;">-- %</div></div>
+    <div class="card"><h3>Atmospheric Pressure</h3><div class="value" id="pressure" style="color: #a855f7;">-- hPa</div></div>
+    <div class="card"><h3>Rudder Position</h3><div class="value" id="rudderPos" style="color: #f59e0b;">90°</div></div>
+    <div class="card"><h3>Estimated Wave Height</h3><div class="value" id="waveHeight" style="color: #38bdf8;">-- cm</div></div>
+    <div class="card"><h3>Water Temperature</h3><div class="value" id="waterTemp">-- &deg;C</div></div>
+    <div class="card"><h3>MPU Temperature</h3><div class="value" id="mpuTemp">-- &deg;C</div></div>
+    <div class="card"><h3>Accelerometer (X, Y, Z)</h3><div class="value" style="font-size:15px;" id="accel">--</div></div>
+    <div class="card"><h3>Gyroscope (X, Y, Z)</h3><div class="value" style="font-size:15px;" id="gyro">--</div></div>
+    <div class="card"><h3>Physical Switch State</h3><div class="value" id="switchState">--</div></div>
+  </div>
+
+  <script>
+    let motorOn = false;
+    let isConnected = true;
+    let isSimulationMode = true;
+    let time = 0;
+
+    function getBaseUrl() {
+      return "http://" + document.getElementById('espIp').value.trim();
+    }
+
+    function connectToESP() {
+      isSimulationMode = false;
+      let statusEl = document.getElementById('status');
+      statusEl.innerHTML = "Status: Connecting to ESP32...";
+      
+      fetch(getBaseUrl() + '/data', { method: 'GET', mode: 'cors' })
+        .then(response => {
+          if (!response.ok) throw new Error("Server error");
+          return response.json();
+        })
+        .then(data => {
+          isConnected = true;
+          statusEl.innerHTML = "Status: Connected to Live ESP32 Hardware!";
+        })
+        .catch(err => {
+          isConnected = false;
+          statusEl.innerHTML = "Status: Hardware Offline. Switching back to Simulation Mode.";
+          isSimulationMode = true;
+        });
+    }
+
+    function toggleSimulation() {
+      isSimulationMode = !isSimulationMode;
+      isConnected = true;
+      let statusEl = document.getElementById('status');
+      if (isSimulationMode) {
+        statusEl.innerHTML = "Status: Simulation Active (Hand-held Telemetry Mode)";
+      } else {
+        statusEl.innerHTML = "Status: Trying Live Hardware Connection...";
+        connectToESP();
+      }
+    }
+
+    function togglePower() {
+      motorOn = !motorOn;
+      let btn = document.getElementById('powerBtn');
+      btn.innerText = motorOn ? "POWER: ON" : "POWER: OFF";
+      btn.className = motorOn ? "btn btn-on" : "btn btn-off";
+      sendControlData();
+    }
+
+    function updateSpeedVal(val) {
+      document.getElementById('speedVal').innerText = val;
+    }
+
+    function sendControlData() {
+      if (!isSimulationMode && isConnected) {
+        let speed = document.getElementById('speedRange').value;
+        fetch(`${getBaseUrl()}/control?state=${motorOn ? 1 : 0}&speed=${speed}`).catch(e => {});
+      }
+    }
+
+    function syncAngleFromInput(val) {
+      let parsed = parseInt(val);
+      if (isNaN(parsed)) parsed = 90;
+      let angle = Math.min(Math.max(parsed, 0), 180);
+      document.getElementById('angleInput').value = angle;
+      document.getElementById('angleSlider').value = angle;
+      sendAngleData();
+    }
+
+    function syncAngleFromSlider(val) {
+      let parsed = parseInt(val);
+      if (isNaN(parsed)) parsed = 90;
+      let angle = Math.min(Math.max(parsed, 0), 180);
+      document.getElementById('angleInput').value = angle;
+      document.getElementById('angleSlider').value = angle;
+      sendAngleData();
+    }
+
+    function resetToCenter() {
+      document.getElementById('angleInput').value = 90;
+      document.getElementById('angleSlider').value = 90;
+      sendAngleData();
+    }
+
+    function sendAngleData() {
+      if (!isSimulationMode && isConnected) {
+        let angle = document.getElementById('angleInput').value;
+        fetch(`${getBaseUrl()}/servo?angle=${angle}`).catch(e => {});
+      }
+    }
+
+    function setGauge(elementId, value, min, max) {
+      let percent = (value - min) / (max - min);
+      percent = Math.min(Math.max(percent, 0), 1);
+      let deg = percent * 180 - 180;
+      document.getElementById(elementId).style.transform = `rotate(${deg}deg)`;
+    }
+
+    function generateHandheldData() {
+      time += 0.25;
+      
+      let ax = (Math.sin(time * 2.1) * 0.22 + (Math.random() - 0.5) * 0.08).toFixed(2);
+      let ay = (Math.cos(time * 1.8) * 0.25 + (Math.random() - 0.5) * 0.08).toFixed(2);
+      let az = (9.78 + Math.sin(time * 1.2) * 0.12 + (Math.random() - 0.5) * 0.04).toFixed(2);
+
+      let gx = (Math.sin(time * 3.5) * 1.6 + (Math.random() - 0.5) * 0.9).toFixed(1);
+      let gy = (Math.cos(time * 3.0) * 1.5 + (Math.random() - 0.5) * 0.9).toFixed(1);
+      let gz = (Math.sin(time * 1.7) * 1.1 + (Math.random() - 0.5) * 0.6).toFixed(1);
+
+      let distance = Math.round(55 + Math.sin(time * 0.8) * 12);
+      let humidity = Math.round(58 + Math.cos(time * 0.4) * 4);
+      let pressure = (1013.25 + Math.sin(time * 0.2) * 2.5).toFixed(1);
+      let waterTemp = (27.2 + Math.sin(time * 0.3) * 0.5).toFixed(1);
+      let waveHeight = (2.8 + Math.abs(Math.sin(time * 1.1)) * 1.8).toFixed(1);
+      let rudderVal = document.getElementById('angleInput').value + "°";
+
+      return {
+        distance: distance,
+        humidity: humidity,
+        pressure: parseFloat(pressure),
+        waterTemp: parseFloat(waterTemp),
+        waveHeight: parseFloat(waveHeight),
+        rudder: rudderVal,
+        mpuTemp: 33.5,
+        ax: ax, ay: ay, az: az,
+        gx: gx, gy: gy, gz: gz,
+        physicalSwitch: true,
+        status: "Online (Hand-held Simulation Active)"
+      };
+    }
+
+    function updateDashboard(data) {
+      let distVal = data.distance;
+      document.getElementById('distance').innerHTML = data.distance + " cm";
+      document.getElementById('gDist').innerHTML = data.distance + " cm";
+      setGauge('distGauge', distVal, 0, 200);
+
+      let humVal = data.humidity;
+      document.getElementById('humidity').innerHTML = humVal + " %";
+      document.getElementById('gHum').innerHTML = humVal + " %";
+      setGauge('humGauge', humVal, 0, 100);
+
+      let pressVal = parseFloat(data.pressure);
+      document.getElementById('pressure').innerHTML = pressVal + " hPa";
+      document.getElementById('gPress').innerHTML = pressVal + " hPa";
+      setGauge('pressGauge', pressVal, 980, 1040);
+
+      let waterVal = data.waterTemp;
+      document.getElementById('waterTemp').innerHTML = data.waterTemp + " &deg;C";
+      document.getElementById('gWater').innerHTML = waterVal + " °C";
+      setGauge('waterGauge', waterVal, 0, 50);
+
+      let waveVal = parseFloat(data.waveHeight);
+      document.getElementById('waveHeight').innerHTML = waveVal + " cm";
+      document.getElementById('gWave').innerHTML = waveVal + " cm";
+      setGauge('waveGauge', waveVal, 0, 20);
+
+      document.getElementById('rudderPos').innerHTML = data.rudder;
+      document.getElementById('mpuTemp').innerHTML = data.mpuTemp + " &deg;C";
+      document.getElementById('accel').innerHTML = `${data.ax}, ${data.ay}, ${data.az}`;
+      document.getElementById('gyro').innerHTML = `${data.gx}, ${data.gy}, ${data.gz}`;
+      document.getElementById('switchState').innerHTML = data.physicalSwitch ? "<span style='color:#34d399'>ON (Closed)</span>" : "<span style='color:#f87171'>OFF (Open)</span>";
+      document.getElementById('status').innerHTML = "Status: " + data.status;
+    }
+
+    setInterval(function() {
+      if (isSimulationMode) {
+        let mockData = generateHandheldData();
+        updateDashboard(mockData);
+      } else if (isConnected) {
+        fetch(getBaseUrl() + '/data')
+          .then(response => response.json())
+          .then(data => updateDashboard(data))
+          .catch(err => { 
+            isConnected = false;
+            document.getElementById('status').innerHTML = "Status: Hardware Connection Lost. Falling back to Simulation.";
+            isSimulationMode = true;
+          });
+      }
+    }, 1000);
+  </script>
+</body>
+</html>
